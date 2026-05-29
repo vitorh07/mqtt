@@ -1,14 +1,13 @@
 /*
  * ============================================================
  *  SIMULADOR DE LINHA DE PRODUÇÃO — ESP32
- *  Porta a lógica do simulador.py para hardware real
- *  Protocolo: MQTT via WiFi
- *  Board: ESP32 Dev Board
- * ============================================================
+ *  Base: exemplo.ino (LED GPIO 32, botão GPIO 34)
+ *  Acréscimo: WiFi + MQTT + geração de dados dos carros
  *
- *  Dependências (instalar pelo Library Manager):
+ *  Dependências (Library Manager):
  *    - PubSubClient  (Nick O'Leary)
  *    - ArduinoJson   (Benoit Blanchon)
+ * ============================================================
  */
 
 #include <WiFi.h>
@@ -16,24 +15,31 @@
 #include <ArduinoJson.h>
 
 // ============================================================
-//  CONFIGURAÇÕES — ajuste conforme seu ambiente
+//  PINOS — mantidos do exemplo.ino
 // ============================================================
 
-const char* WIFI_SSID     = "SEU_WIFI";
-const char* WIFI_PASSWORD = "SUA_SENHA";
+int led    = 32;
+int button = 34;
+bool state = false;
 
-const char* MQTT_BROKER   = "192.168.1.100";  // IP do host rodando o broker
-const int   MQTT_PORT     = 1883;
-const char* MQTT_TOPIC    = "senai/pii_toy";
+// ============================================================
+//  CONFIGURAÇÕES WiFi / MQTT — ajuste conforme seu ambiente
+// ============================================================
+
+const char* WIFI_SSID      = "WIFI_ADM_CFP402";
+const char* WIFI_PASSWORD  = "ac4ce0ss2";
+
+const char* MQTT_BROKER    = "10.109.3.142";  // IP do host com o broker
+const int   MQTT_PORT      = 1883;
+const char* MQTT_TOPIC     = "senai/pii_toy";
 const char* MQTT_CLIENT_ID = "esp32-linha-producao";
 
 // ============================================================
 //  PARÂMETROS DA LINHA
 // ============================================================
 
-const int QTD_CARROS = 10;
-
-const int NUM_ETAPAS = 6;
+const int QTD_CARROS  = 10;
+const int NUM_ETAPAS  = 6;
 
 const char* ETAPAS[NUM_ETAPAS] = {
   "MONTAGEM_ESTRUTURAL",
@@ -44,28 +50,18 @@ const char* ETAPAS[NUM_ETAPAS] = {
   "LIBERACAO_TRANSPORTE"
 };
 
-// Tempo de cada etapa em "ticks" (1 tick = 1 segundo)
 const int TEMPOS_ETAPA[NUM_ETAPAS] = { 3, 5, 4, 6, 3, 2 };
-
-// ============================================================
-//  LED de status (GPIO 2 = LED onboard na maioria dos ESP32)
-// ============================================================
-
-const int LED_PIN = 2;
 
 // ============================================================
 //  ESTADO DA LINHA
 // ============================================================
 
-// -1 = vaga livre; >= 1 = número do carro ocupando a etapa
 int  linha[NUM_ETAPAS];
 int  tempo_restante[NUM_ETAPAS];
-
-int  carro_atual       = 1;
+int  carro_atual        = 1;
 int  carros_finalizados = 0;
-bool simulacao_ativa   = true;
+bool simulacao_ativa    = false;
 
-// Controle de tick (1 tick por segundo)
 unsigned long ultimo_tick = 0;
 const unsigned long TICK_MS = 1000;
 
@@ -83,23 +79,19 @@ PubSubClient mqttClient(wifiClient);
 void conectar_wifi() {
   Serial.print("[WiFi] Conectando a ");
   Serial.println(WIFI_SSID);
-
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
   while (WiFi.status() != WL_CONNECTED) {
     delay(500);
     Serial.print(".");
   }
-
   Serial.println();
-  Serial.print("[WiFi] Conectado! IP: ");
+  Serial.print("[WiFi] IP: ");
   Serial.println(WiFi.localIP());
 }
 
 void conectar_mqtt() {
   while (!mqttClient.connected()) {
-    Serial.print("[MQTT] Conectando ao broker...");
-
+    Serial.print("[MQTT] Conectando...");
     if (mqttClient.connect(MQTT_CLIENT_ID)) {
       Serial.println(" OK");
     } else {
@@ -111,72 +103,56 @@ void conectar_mqtt() {
   }
 }
 
-/*
- * Gera o chassi no formato CHASSI_00001
- */
 void gerar_chassi(int n, char* buf, size_t buf_size) {
   snprintf(buf, buf_size, "CHASSI_%05d", n);
 }
 
-/*
- * Publica uma mensagem JSON no tópico MQTT
- * Formato idêntico ao simulador.py
- */
 void publicar(const char* chassi, const char* etapa, const char* status) {
-  // Garante conexão antes de publicar
   if (!mqttClient.connected()) {
     conectar_mqtt();
   }
 
-  // Monta JSON
   StaticJsonDocument<256> doc;
   doc["chassi"]    = chassi;
   doc["etapa"]     = etapa;
   doc["status"]    = status;
-  doc["timestamp"] = millis();   // ms desde boot; substitua por NTP se precisar de data real
+  doc["timestamp"] = millis();
 
   char payload[256];
   serializeJson(doc, payload);
 
   mqttClient.publish(MQTT_TOPIC, payload);
-
-  // Espelha no Serial Monitor
   Serial.println(payload);
 }
 
-/*
- * Executa um tick da simulação (equivale ao loop while do simulador.py)
- */
+void resetar_linha() {
+  for (int i = 0; i < NUM_ETAPAS; i++) {
+    linha[i]          = -1;
+    tempo_restante[i] = 0;
+  }
+  carro_atual        = 1;
+  carros_finalizados = 0;
+}
+
 void tick_simulacao() {
-
-  // Percorre etapas de trás para frente
   for (int i = NUM_ETAPAS - 1; i >= 0; i--) {
-
     if (linha[i] != -1) {
-
       tempo_restante[i]--;
 
       if (tempo_restante[i] <= 0) {
-
         char chassi[16];
         gerar_chassi(linha[i], chassi, sizeof(chassi));
-
         publicar(chassi, ETAPAS[i], "Finalizado");
 
-        // Última etapa — carro sai da linha
         if (i == NUM_ETAPAS - 1) {
           carros_finalizados++;
           linha[i] = -1;
-
         } else {
-          // Move para próxima etapa se estiver livre
           if (linha[i + 1] == -1) {
-            linha[i + 1]         = linha[i];
+            linha[i + 1]          = linha[i];
             tempo_restante[i + 1] = TEMPOS_ETAPA[i + 1];
-
             gerar_chassi(linha[i + 1], chassi, sizeof(chassi));
             publicar(chassi, ETAPAS[i + 1], "Iniciado");
-
             linha[i] = -1;
           }
         }
@@ -184,23 +160,21 @@ void tick_simulacao() {
     }
   }
 
-  // Insere novo carro na etapa 0 se houver vaga
   if (carro_atual <= QTD_CARROS && linha[0] == -1) {
     linha[0]         = carro_atual;
     tempo_restante[0] = TEMPOS_ETAPA[0];
-
     char chassi[16];
     gerar_chassi(carro_atual, chassi, sizeof(chassi));
     publicar(chassi, ETAPAS[0], "Iniciado");
-
     carro_atual++;
   }
 
-  // Verifica fim da simulação
   if (carros_finalizados >= QTD_CARROS) {
     simulacao_ativa = false;
     Serial.println("[LINHA] Simulacao finalizada.");
-    digitalWrite(LED_PIN, LOW);
+    // LED apaga quando termina (igual ao exemplo: state false = LOW)
+    state = false;
+    digitalWrite(led, LOW);
   }
 }
 
@@ -209,25 +183,17 @@ void tick_simulacao() {
 // ============================================================
 
 void setup() {
-  Serial.begin(115200);
-  delay(500);
-
-  pinMode(LED_PIN, OUTPUT);
-  digitalWrite(LED_PIN, HIGH);   // LED aceso = simulação rodando
-
-  // Inicializa estado da linha (todas as vagas livres)
-  for (int i = 0; i < NUM_ETAPAS; i++) {
-    linha[i]          = -1;
-    tempo_restante[i] = 0;
-  }
+  pinMode(button, INPUT);
+  pinMode(led, OUTPUT);
+  Serial.begin(9600);   // mantido do exemplo.ino
 
   conectar_wifi();
-
+  mqttClient.setBufferSize(512);
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
   conectar_mqtt();
 
-  Serial.println("=== SIMULADOR DE LINHA (ESP32) ===");
-  ultimo_tick = millis();
+  Serial.println("=== LINHA DE PRODUCAO ESP32 ===");
+  Serial.println("Pressione o botao para iniciar/parar.");
 }
 
 // ============================================================
@@ -235,17 +201,40 @@ void setup() {
 // ============================================================
 
 void loop() {
-  // Mantém conexão MQTT viva
+
+  // --- Lógica do botão (igual ao exemplo.ino) ---
+  if (!digitalRead(button)) {
+    while (!digitalRead(button));
+    delay(50);  // debounce
+    state = !state;
+
+    if (state) {
+      // Botão ligou: inicia simulação
+      resetar_linha();
+      simulacao_ativa = true;
+      ultimo_tick     = millis();
+      Serial.println("[LINHA] Iniciada.");
+    } else {
+      // Botão desligou: para simulação
+      simulacao_ativa = false;
+      Serial.println("[LINHA] Parada pelo botao.");
+    }
+  }
+
+  // LED reflete o state (igual ao exemplo.ino)
+  digitalWrite(led, state ? HIGH : LOW);
+
+  // --- MQTT keepalive ---
   if (!mqttClient.connected()) {
     conectar_mqtt();
   }
   mqttClient.loop();
 
-  // Executa um tick a cada segundo enquanto a simulação estiver ativa
+  // --- Tick da linha (1x por segundo, só se ativa) ---
   if (simulacao_ativa) {
     unsigned long agora = millis();
     if (agora - ultimo_tick >= TICK_MS) {
-      ultimo_tick = agora;
+      ultimo_tick = agora;A
       tick_simulacao();
     }
   }
