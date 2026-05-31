@@ -86,7 +86,7 @@
         "overrides": [
           { "matcher": { "id": "byName", "options": "Iniciados" }, "properties": [{ "id": "custom.cellOptions", "value": { "type": "color-background", "mode": "basic" } }, { "id": "thresholds", "value": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] } }] },
           { "matcher": { "id": "byName", "options": "Finalizados" }, "properties": [{ "id": "custom.cellOptions", "value": { "type": "color-background", "mode": "basic" } }, { "id": "thresholds", "value": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } }] },
-          { "matcher": { "id": "byName", "options": "etapa" }, "properties": [{ "id": "custom.width", "value": 260 }] }
+          { "matcher": { "id": "byName", "options": "Etapa" }, "properties": [{ "id": "custom.width", "value": 260 }] }
         ]
       },
       "gridPos": { "h": 10, "w": 24, "x": 0, "y": 14 }, "id": 15,
@@ -94,7 +94,7 @@
       "title": "Resumo por Etapa — Iniciados vs Finalizados", "type": "table",
       "targets": [
         { "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB}" },
-          "query": "iniciados = from(bucket: \"linha_producao\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"sensor\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.status == \"Iniciado\")\n  |> group(columns: [\"etapa\"])\n  |> count(column: \"valor\")\n  |> group()\n  |> rename(columns: {etapa: \"Etapa\", valor: \"Iniciados\"})\n  |> keep(columns: [\"Etapa\", \"Iniciados\"])\n\nfinalizados = from(bucket: \"linha_producao\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"sensor\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.status == \"Finalizado\")\n  |> group(columns: [\"etapa\"])\n  |> count(column: \"valor\")\n  |> group()\n  |> rename(columns: {etapa: \"Etapa\", valor: \"Finalizados\"})\n  |> keep(columns: [\"Etapa\", \"Finalizados\"])\n\njoin(tables: {i: iniciados, f: finalizados}, on: [\"Etapa\"])\n  |> keep(columns: [\"Etapa\", \"Iniciados\", \"Finalizados\"])\n  |> sort(columns: [\"Etapa\"])\n  |> yield(name: \"resumo\")",
+          "query": "from(bucket: \"linha_producao\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"sensor\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group(columns: [\"etapa\", \"status\"])\n  |> count(column: \"valor\")\n  |> group()\n  |> pivot(rowKey: [\"etapa\"], columnKey: [\"status\"], valueColumn: \"valor\")\n  |> rename(columns: {etapa: \"Etapa\"})\n  |> keep(columns: [\"Etapa\", \"Iniciado\", \"Finalizado\"])\n  |> rename(columns: {Iniciado: \"Iniciados\", Finalizado: \"Finalizados\"})\n  |> sort(columns: [\"Etapa\"])\n  |> yield(name: \"resumo\")",
           "refId": "A" }
       ]
     },
