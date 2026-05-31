@@ -29,7 +29,7 @@ bool state = false;
 const char* WIFI_SSID      = "WIFI_ADM_CFP402";
 const char* WIFI_PASSWORD  = "ac4ce0ss2";
 
-const char* MQTT_BROKER    = "10.109.3.142";  // IP do host com o broker
+const char* MQTT_BROKER    = "192.168.0.106";  // IP do host com o broker
 const int   MQTT_PORT      = 1883;
 const char* MQTT_TOPIC     = "senai/pii_toy";
 const char* MQTT_CLIENT_ID = "esp32-linha-producao";
@@ -234,7 +234,7 @@ void loop() {
   if (simulacao_ativa) {
     unsigned long agora = millis();
     if (agora - ultimo_tick >= TICK_MS) {
-      ultimo_tick = agora;A
+      ultimo_tick = agora;
       tick_simulacao();
     }
   }

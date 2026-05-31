@@ -1,0 +1,102 @@
+[
+  {
+    "id": "flow1",
+    "type": "tab",
+    "label": "Flow 1",
+    "disabled": false,
+    "info": ""
+  },
+  {
+    "id": "mqtt_in",
+    "type": "mqtt in",
+    "z": "flow1",
+    "name": "senai/pii_toy",
+    "topic": "senai/pii_toy",
+    "qos": "2",
+    "datatype": "auto-detect",
+    "broker": "broker_mqtt",
+    "x": 200,
+    "y": 220,
+    "wires": [["json_node"]]
+  },
+  {
+    "id": "json_node",
+    "type": "json",
+    "z": "flow1",
+    "name": "json",
+    "property": "payload",
+    "action": "obj",
+    "pretty": false,
+    "x": 390,
+    "y": 220,
+    "wires": [["function_node"]]
+  },
+  {
+    "id": "function_node",
+    "type": "function",
+    "z": "flow1",
+    "name": "function 1",
+    "func": "let data = msg.payload;\n\nmsg.measurement = \"sensor\";\n\nmsg.payload = [\n    {\n        valor:  1,\n        chassi: data.chassi,\n        etapa:  data.etapa,\n        status: data.status\n    }\n];\n\nreturn msg;",
+    "outputs": 1,
+    "x": 560,
+    "y": 220,
+    "wires": [["debug_node", "influxdb_node"]]
+  },
+  {
+    "id": "debug_node",
+    "type": "debug",
+    "z": "flow1",
+    "name": "debug 1",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "x": 750,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "influxdb_node",
+    "type": "influxdb out",
+    "z": "flow1",
+    "influxdb": "influxdb_config",
+    "name": "InfluxDB",
+    "measurement": "sensor",
+    "precision": "",
+    "retentionPolicy": "",
+    "precisionV18FluxV20": "ms",
+    "org": "senai",
+    "bucket": "linha_producao",
+    "x": 750,
+    "y": 280,
+    "wires": []
+  },
+  {
+    "id": "broker_mqtt",
+    "type": "mqtt-broker",
+    "name": "IOT",
+    "broker": "mqtt",
+    "port": 1883,
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": 4,
+    "keepalive": 60,
+    "cleansession": true
+  },
+  {
+    "id": "influxdb_config",
+    "type": "influxdb",
+    "hostname": "influxdb",
+    "port": 8086,
+    "protocol": "http",
+    "database": "database",
+    "name": "IOT",
+    "usetls": false,
+    "influxdbVersion": "2.0",
+    "url": "http://influxdb:8086",
+    "timeout": 10,
+    "rejectUnauthorized": false
+  }
+]
